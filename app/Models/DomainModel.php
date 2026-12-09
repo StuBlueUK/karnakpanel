@@ -82,8 +82,8 @@ class DomainModel {
     }
     /** rewrite-rules rows for the redirects page ($uid null = whole box) */
     public static function rewriteRows(?int $uid): array {
-        if ($uid === null) return Database::query("SELECT d.id, d.domain, d.rewrite_rules FROM domains d ORDER BY d.domain")->fetchAll();
-        return Database::query("SELECT d.id, d.domain, d.rewrite_rules FROM domains d WHERE d.user_id=? ORDER BY d.domain", [$uid])->fetchAll();
+        if ($uid === null) return Database::query("SELECT d.id, d.domain, d.rewrite_rules, d.ssl_enabled FROM domains d ORDER BY d.domain")->fetchAll();
+        return Database::query("SELECT d.id, d.domain, d.rewrite_rules, d.ssl_enabled FROM domains d WHERE d.user_id=? ORDER BY d.domain", [$uid])->fetchAll();
     }
     /** redirects page: rules only, import tracking untouched */
     public static function setRewriteRulesOnly(int $id, string $rules): void {

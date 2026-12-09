@@ -45,7 +45,7 @@ class DashboardController extends Controller {
                 $up = (float)explode(' ', (string)@file_get_contents('/proc/uptime'))[0];
                 $d = (int)($up / 86400);
                 $server = [
-                    'uptime' => ($d > 0 ? "$d days, " : '').gmdate('H:i', (int)($up % 86400)),
+                    'uptime' => ($d > 0 ? "$d days, " : '').gmdate('H:i', (int)$up % 86400),
                     'os' => 'unknown',
                     'load' => trim((string)@file_get_contents('/proc/loadavg')),
                     'cpus' => 1,
@@ -287,7 +287,7 @@ class DashboardController extends Controller {
         try {
             $up = (float)explode(' ', (string)@file_get_contents('/proc/uptime'))[0];
             $dd = (int)($up / 86400);
-            $d['uptime'] = ($dd > 0 ? "$dd days, " : '').gmdate('H:i', (int)($up % 86400));
+            $d['uptime'] = ($dd > 0 ? "$dd days, " : '').gmdate('H:i', (int)$up % 86400);
             $d['load'] = implode(' ', array_slice(explode(' ', trim((string)@file_get_contents('/proc/loadavg'))), 0, 3));
             $d['cpus'] = max(1, substr_count((string)@file_get_contents('/proc/cpuinfo'), 'processor'));
             $mem = ['total' => 0, 'avail' => 0];

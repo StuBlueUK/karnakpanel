@@ -93,12 +93,26 @@ dns_ok() {
 }
 RESOLVES="$(dig +short +time=2 +tries=2 "$D" @8.8.8.8 2>/dev/null | head -1 || true)"
 if [[ "$RESOLVES" != "$IP" && -t 0 ]]; then
+  # read one line from the terminal, but never block forever: a dropped SSH
+  # session used to leave the installer frozen on this read until the socket
+  # died (~15 min) with no prompt visible on screen.
+  _read_choice(){
+    if { : </dev/tty; } 2>/dev/null; then
+      read -r -t 300 ans < /dev/tty 2>/dev/null
+    else
+      read -r -t 300 -p "> " ans
+    fi
+  }
   while true; do
     tty_echo "panel domain $D resolves to '${RESOLVES:-nothing}' (need $IP)."
     tty_echo "Set the A record, wait for propagation, then choose:"
     tty_echo "  [r] re-check now   [c] continue without SSL (issue later)   [a] abort install"
+    tty_echo "  (no answer within 5 minutes = continue without SSL)"
     { printf '> ' > /dev/tty; } 2>/dev/null || true
-    read -r ans < /dev/tty 2>/dev/null || read -r -p "> " ans || { echo "continuing without SSL"; break; }
+    if ! _read_choice; then
+      echo "no answer in 5 min — continuing without SSL (issue later)"
+      break
+    fi
     case "$ans" in
       [Rr]*) RESOLVES="$(dig +short +time=2 +tries=2 "$D" @8.8.8.8 2>/dev/null | head -1 || true)"
              [[ "$RESOLVES" == "$IP" ]] && break || continue;;

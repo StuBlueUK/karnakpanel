@@ -1,5 +1,10 @@
 <?php
-$ug = $usage ?? []; $st = $stats ?? null; $isAdmin = !empty($isAdmin);
+// View variables arrive through Controller::view()'s extract(): default them
+// here so a missing one is a safe null, never an undefined-variable notice
+// (and the analyser does not have to guess).
+$domain = $domain ?? ''; $days = $days ?? 14; $domains = $domains ?? [];
+$stats = $stats ?? null; $usage = $usage ?? []; $isAdmin = $isAdmin ?? false;
+$ug = $usage; $st = $stats; $isAdmin = !empty($isAdmin);
 $num = fn($n) => number_format((int)$n);
 $bytes = fn($b) => Helpers::fmtMb((float)$b / 1048576);
 $pct = fn($a, $b) => $b > 0 ? round($a / $b * 100, ($a / $b) < 0.1 ? 1 : 0) : 0;
@@ -27,8 +32,18 @@ $rangeName = fn(int $d) => $d === 1 ? 'Today' : "$d days";
 ?>
 <div class="fwhead sthead"><h2>📊 Stats</h2><span class="muted">visitors from the access logs + account usage</span>
 <form method="get" action="/stats" class="stpick" id="stPick">
-<input name="domain" list="stats-domains" value="<?=Helpers::e($domain)?>" placeholder="type a domain…" autocomplete="off" aria-label="Domain">
-<datalist id="stats-domains"><?php foreach($domains as $d):?><option value="<?=Helpers::e($d['domain'])?>"<?php if($isAdmin && isset($d['username'])):?> label="<?=Helpers::e($d['username'])?>"<?php endif;?>><?php endforeach;?></datalist>
+<select name="domain" id="stDomain" aria-label="Domain"><?php
+// grouped by owner for an admin with several accounts, flat otherwise
+$byOwner = [];
+foreach ($domains as $d) $byOwner[(string)($d['username'] ?? '—')][] = $d;
+foreach ($byOwner as $owner => $rows):
+  if ($isAdmin) echo '<optgroup label="'.Helpers::e($owner).'">';
+  foreach ($rows as $d): $sel = strtolower((string)$d['domain']) === strtolower($domain) ? ' selected' : ''; ?>
+<option value="<?=Helpers::e($d['domain'])?>"<?=$sel?>><?=Helpers::e($d['domain'])?></option>
+<?php endforeach;
+  if ($isAdmin) echo '</optgroup>';
+endforeach; ?>
+</select>
 <input type="hidden" name="days" value="<?=(int)$days?>"><button class="btn small">Show</button></form>
 <div class="stranges" role="group" aria-label="Date range"><?php foreach(StatsController::RANGES as $n):?><a href="/stats?domain=<?=urlencode($domain)?>&amp;days=<?=$n?>" class="<?= $days === $n ? 'on' : '' ?>"><?=$rangeName($n)?></a><?php endforeach;?></div></div>
 
@@ -44,7 +59,9 @@ $rangeName = fn(int $d) => $d === 1 ? 'Today' : "$d days";
 ?>
 <div class="stsec"><h3>🌐 <?=Helpers::e($domain)?> <small class="muted">· <?= $days === 1 ? 'today' : 'last '.(int)$days.' days' ?></small></h3>
 <small class="muted stcover">Log data <?= $st['first'] ? Helpers::e(date('j M H:i', (int)$st['first'])).' → '.Helpers::e(date('j M H:i', (int)$st['last'])) : '—' ?>
-<?php if($st['firstAny'] && $st['firstAny'] > $st['start'] + 3600):?> · <span class="stwarnt" title="Older lines were rotated away or are past the 8 MB read window">the log only reaches back to <?=Helpers::e(date('j M', (int)$st['firstAny']))?></span><?php endif;?></small></div>
+ · <?=$num((int)($st['files'] ?? 1))?> log file<?=((int)($st['files'] ?? 1)) === 1 ? '' : 's'?> read (rotated history included)
+<?php if(!empty($st['truncated'])):?> · <span class="stwarnt" title="The oldest files were past the read budget">the oldest lines were not read</span><?php endif;?>
+<?php if($st['firstAny'] && $st['firstAny'] > $st['start'] + 3600):?> · <span class="stwarnt" title="Older logs are rotated away by the web server">the log only reaches back to <?=Helpers::e(date('j M', (int)$st['firstAny']))?></span><?php endif;?></small></div>
 
 <div class="fwtiles sttiles">
 <div class="fwtile"><small>Visitors</small><b><?=$num($st['uniq'])?><?=$delta((int)$st['uniq'], (int)$st['prev']['uniq'])?></b><span class="muted dbsub">unique IP addresses</span></div>
@@ -87,26 +104,46 @@ $rangeName = fn(int $d) => $d === 1 ? 'Today' : "$d days";
 <?php else:?><div class="muted stempty">No human visitors in this range — only bots.</div><?php endif;?></div>
 </div>
 
+<div class="dbgroup">Content</div>
 <div class="dbcols">
 <div class="card"><div class="fwcardhead"><h3>📄 Top pages</h3><small class="muted">successful page loads, no assets</small></div><?=$blist($st['pages'], 0, true)?></div>
 <div class="card"><div class="fwcardhead"><h3>↪️ Where visitors came from</h3><small class="muted">other sites linking in</small></div><?=$blist($st['refs'], 0, false, 'No outside referrers — visitors typed the address, used a bookmark or an app.')?></div>
 </div>
 
+<div class="dbgroup">Bots &amp; security</div>
 <div class="dbcols">
 <div class="card"><div class="fwcardhead"><h3>🤖 Bots &amp; crawlers</h3><small class="muted"><?=$num($st['bots'])?> requests</small></div><?=$blist($st['botnames'], (int)$st['bots'], false, 'No bots seen.')?></div>
-<div class="card"><div class="fwcardhead"><h3>🕵️ Scanner probes</h3><small class="muted">normal internet noise — worrying only in large bursts</small></div><?=$blist($st['probepaths'], 0, true, 'No probes for common attack targets.')?></div>
+<?php
+  $ai = $st['ai'] ?? ['hits' => 0, 'names' => []];
+  $domRow = null; foreach ($domains as $d) if (strtolower((string)$d['domain']) === strtolower($domain)) { $domRow = $d; break; }
+  $aiId = (int)($domRow['id'] ?? 0); $aiOn = !empty($domRow['ai_block']);
+?>
+<div class="card"><div class="fwcardhead"><h3>🧠 AI crawlers</h3><small class="muted"><?=$num((int)$ai['hits'])?> requests — bots that take pages for AI models</small></div>
+<?=$blist($ai['names'] ?? [], (int)$ai['hits'], false, 'No AI crawlers seen in this range.')?>
+<?php if($aiId):?>
+<form method="post" action="/stats/ai-block" class="stai">
+<input type="hidden" name="csrf" value="<?=Helpers::csrf()?>"><input type="hidden" name="id" value="<?=$aiId?>">
+<input type="hidden" name="days" value="<?=(int)$days?>">
+<label><input type="checkbox" name="ai_block" value="1"<?=$aiOn ? ' checked' : ''?> onchange="this.form.submit()"> Refuse AI crawlers on <?=Helpers::e($domain)?></label>
+</form>
+<?php endif;?>
+</div>
 </div>
 
 <div class="dbcols">
+<div class="card"><div class="fwcardhead"><h3>🕵️ Scanner probes</h3><small class="muted">normal internet noise — worrying only in large bursts</small></div><?=$blist($st['probepaths'], 0, true, 'No probes for common attack targets.')?></div>
 <div class="card"><div class="fwcardhead"><h3>🔗 Broken links (404)</h3><small class="muted">worth fixing or redirecting</small></div><?=$blist($st['notfound'], 0, true, 'No 404s — every requested path resolved.')?></div>
-<div class="card"><div class="fwcardhead"><h3>💥 Server errors (5xx)</h3><small class="muted">check the site's PHP error log</small></div><?=$blist($st['errors'], 0, true, 'No server errors. 🎉')?></div>
 </div>
+
+<div class="dbcols">
+<div class="card"><div class="fwcardhead"><h3>💥 Server errors (5xx)</h3><small class="muted">check the site's PHP error log</small></div><?=$blist($st['errors'], 0, true, 'No server errors. 🎉')?></div>
 
 <div class="card"><div class="fwcardhead"><h3>🌐 Heaviest visitors</h3><small class="muted">by requests — check before blocking, search engines are often near the top<?php if($isAdmin):?> · <a href="/admin/firewall">Firewall →</a><?php endif;?></small></div>
 <?php if($st['topips']):?><div class="tablewrap"><table class="stips"><thead><tr><th>IP address</th><th>Requests</th><th>Errors</th><th>Probes</th><th></th></tr></thead><tbody>
 <?php foreach($st['topips'] as $ip => $r): $scan = $r['probes'] > 0 || ($r['hits'] >= 20 && $r['errors'] / $r['hits'] > 0.5); ?>
 <tr><td><code><?=Helpers::e((string)$ip)?></code></td><td><?=$num($r['hits'])?> <small class="muted"><?=$pct($r['hits'], $h)?>%</small></td><td><?=$num($r['errors'])?></td><td><?=$num($r['probes'])?></td><td><?php if($scan):?><span class="pill mini warn">looks like a scanner</span><?php endif;?></td></tr>
 <?php endforeach;?></tbody></table></div><?php else:?><div class="muted stempty">No traffic in range.</div><?php endif;?></div>
+</div>
 <?php endif;?>
 
 <?php
@@ -142,15 +179,20 @@ $pace = $ug['bwPace'] ?? null;
 <?php endif;?>
 <script>
 (function(){
-  // remember the last domain looked at; reopen it when /stats is visited bare
-  var f=document.getElementById('stPick'),inp=f?f.querySelector('input[name="domain"]'):null;
-  if(!f||!inp)return;
+  // remember the last domain looked at; reopen it when /stats is visited bare.
+  // Changing the picker submits immediately — the Show button is the fallback.
+  var f=document.getElementById('stPick'),sel=document.getElementById('stDomain');
+  if(!f||!sel)return;
+  sel.addEventListener('change',function(){f.submit();});
   var q=new URLSearchParams(location.search),last='';
   try{last=localStorage.getItem('stats-domain')||'';}catch(e){}
-  if(!q.get('domain')&&!q.get('user')&&last&&last.toLowerCase()!==inp.value.toLowerCase()){
-    var opts=[].map.call(document.querySelectorAll('#stats-domains option'),function(o){return o.value.toLowerCase();});
-    if(opts.indexOf(last.toLowerCase())>=0){location.replace('/stats?domain='+encodeURIComponent(last));return;}
+  if(!q.get('domain')&&!q.get('user')&&last){
+    for(var i=0;i<sel.options.length;i++){
+      if(sel.options[i].value.toLowerCase()===last.toLowerCase()){
+        location.replace('/stats?domain='+encodeURIComponent(sel.options[i].value));return;
+      }
+    }
   }
-  try{if(inp.value)localStorage.setItem('stats-domain',inp.value);}catch(e){}
+  try{if(sel.value)localStorage.setItem('stats-domain',sel.value);}catch(e){}
 })();
 </script>

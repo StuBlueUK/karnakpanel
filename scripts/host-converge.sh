@@ -123,6 +123,9 @@
 # 42. panel vhost dotfiles (panel-vhost-dotfiles.sh): the panel docroot had
 #     allowBrowse 1 and no dotfile guard — a stray .env/.git in public/ was
 #     served as a static file. New installs get it from the template.
+# 43. bounded system journal (journald-cap.sh): journald defaults to 10% of
+#     the disk, so firewall/scanner noise on a long boot grew it to ~740M on
+#     a 96G box. A 1G drop-in is written once and re-applied on updates.
 # Each step is independent: one failing never skips the next.
 set -uo pipefail
 rc=0
@@ -265,6 +268,7 @@ OUT="$("$HERE/exim-phpmail-patch.sh" 2>&1)" || { echo "host-converge: exim phpma
 OUT="$("$HERE/exim-ipv4-prefer-patch.sh" 2>&1)" || { echo "host-converge: exim ipv4-prefer patch failed: $OUT"; rc=1; }
 "$HERE/ssh-root-keys-only.sh" || rc=1
 "$HERE/panel-logrotate.sh" || rc=1
+"$HERE/journald-cap.sh" || rc=1
 # 18. (query fails before migration 056 = skipped; the cron line covers it)
 if [[ -r /root/.skypanel-dbpass ]] && N="$(MYSQL_PWD="$(cat /root/.skypanel-dbpass)" mysql -uskypanel skypanel -N -e "SELECT COUNT(*) FROM domains WHERE ns_checked_at IS NULL" 2>/dev/null)" && [[ "$N" =~ ^[1-9] ]]; then
   ( setsid "$HERE/dns-delegation-check.sh" >/dev/null 2>&1 </dev/null & )

@@ -67,7 +67,7 @@
   <nav>
     <?=$__na('/', '🏠 Dashboard')?>
     <div class="navgroup">Websites</div>
-    <?=$__na('/domains', '🌐 Domains <small>+ redirects</small><span class="vh"> subdomains</span>', ['/redirects'])?>
+    <?=$__na('/domains', '🌐 Domains <small>+ redirects</small><span class="vh"> subdomains</span>', ['/redirects', '/directory-passwords'])?>
     <?=$__na('/dns', '🧭 DNS <small>BIND</small>')?>
     <?php if (Builder::enabled()): ?><?=$__na('/builder', '🎨 Karnak Builder <small>drag &amp; drop</small>')?><?php endif; ?>
     <?=$__na('/software', '🧰 Software <small>1-click</small>')?>

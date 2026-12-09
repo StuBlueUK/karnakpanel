@@ -35,6 +35,7 @@
 - Per-domain php.ini editor and OPcache toggle
 - Maintenance mode holding pages per domain
 - Redirects per domain (301 or 302, whole site or one path, loop-guarded)
+- Directory passwords: HTTP Basic Auth on any folder (or the whole site), several logins per folder, passwords stored as SHA-256 crypt hashes; requires SSL with an HTTP→HTTPS redirect so credentials are never sent in clear, and Let's Encrypt renewal stays reachable
 - Custom rewrite rules per domain with .htaccess import (OLS ignores .htaccess rewrites), safe apply with automatic restore if the site stops answering
 - Per-domain bot shield: blocks mass-scan traffic (path traversal, SQL injection, shell paths, dotfile exposure incl. /.env.* and /.git/..., XSS probes); Let's Encrypt checks always exempt
 - Default branded landing page for unhosted domains
@@ -168,6 +169,8 @@
 ## Monitoring & stats
 - Server stats (load, memory, processes, history graphs)
 - Per-domain traffic stats: visitors, people vs bots (bots by name), daily/hourly/weekday charts, devices and browsers, top pages, referrers, broken links, server errors, scanner probes, heaviest IPs, change vs the previous period
+- Traffic history that survives log rolls: rotated access-log files are read too, so "last 30/90 days" really covers the range (each past day is cached, so long ranges stay fast)
+- AI crawlers at a glance (GPTBot, ClaudeBot, Perplexity, CCBot, Bytespider) with a per-domain switch that refuses them at the web server; search bots stay allowed
 - Account usage graphs: bandwidth and disk vs quota with pace and disk-full estimates, bandwidth per site
 - Services page grouped by role: live status, uptime, memory and crash auto-restarts; restart, reload, start, stop (non-critical only), restart everything that's down
 - Live dashboard: CPU, network rates, top processes, 24 h load/memory chart, heaviest accounts, SSL expiry
@@ -235,6 +238,7 @@
 - One-click system package upgrades with reboot detection, waiting packages listed (security marked), live console, web server kept up during the run
 - Optional automatic updates (security, or all) via the system's unattended upgrades: no automatic reboots, waits for backups, failure notices
 - Red reboot button with confirmation and delayed shutdown
+- System journal capped at 1 GB (set on install and re-applied on update), so a noisy log cannot fill the disk
 - Release rollback to any kept version
 - Disk cleanup tools (staging, sessions, old releases)
 - Daemon keeper with autostart management: per-plan daemon count (Bronze 1 / Silver 3 / Gold 5),

@@ -118,6 +118,13 @@ RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 else:
     print("force-HTTPS already present")
 PYEOF
+# Directory passwords are only rendered once HTTPS exists (dir-auth.sh refuses
+# plain HTTP). The cert + redirect are in place now, so re-apply any folders
+# that were waiting — account transfers and pre-existing rows land here.
+if [[ -f "$VH" ]]; then
+  "$(dirname "$(readlink -f "$0")")/dir-auth.sh" "$D" apply --no-reload --no-verify >/dev/null 2>&1 \
+    || echo "WARN: directory passwords not applied for $D" >&2
+fi
 /usr/local/lsws/bin/lswsctrl restart >/dev/null 2>&1 || true
 # optional: serve this cert on service listeners too (3rd arg "services").
 # Maps service -> OLS listener + vhost, rewrites both cert paths, restarts.

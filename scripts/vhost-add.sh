@@ -117,7 +117,7 @@ fi
 # SSL/force-https preservation: re-renders (rewrite syncs, re-runs) must NEVER
 # strip a live certificate — lived on prod 2026-10-14 (site fell back to the
 # shared cert + plain HTTP after a rewrite render). Carry both stanzas over.
-KEPT_SSL=""; KEPT_FORCE=""; KEPT_APPS=""; KEPT_HDR=""; KEPT_NOEXEC=""; FRESH=1
+KEPT_SSL=""; KEPT_FORCE=""; KEPT_APPS=""; KEPT_HDR=""; KEPT_NOEXEC=""; KEPT_AIBLOCK=""; KEPT_DIRPW=""; KEPT_DIRPW_ROOT=""; FRESH=1
 if [[ -f "$VH/vhost.conf" ]]; then
   FRESH=0
   # security headers (vhost-headers.sh): carried as-is — a domain switched
@@ -125,11 +125,18 @@ if [[ -f "$VH/vhost.conf" ]]; then
   KEPT_HDR="$(awk '/^  # HEADERS-START/,/^  # HEADERS-END/' "$VH/vhost.conf" || true)"
   # no PHP in upload folders (vhost-noexec.sh): same rule — carried as-is
   KEPT_NOEXEC="$(awk '/^    # NOEXEC-START/,/^    # NOEXEC-END/' "$VH/vhost.conf" || true)"
+  # AI crawlers refused (vhost-aiblock.sh): carried as-is — a domain that
+  # opted in stays opted in across every re-render
+  KEPT_AIBLOCK="$(awk '/^    # AIBLOCK-START/,/^    # AIBLOCK-END/' "$VH/vhost.conf" || true)"
   KEPT_SSL="$(awk '/^vhssl \{/,/^\}/' "$VH/vhost.conf" || true)"
   KEPT_FORCE="$(awk '/# karnakpanel-force-https BEGIN/,/# karnakpanel-force-https END/' "$VH/vhost.conf" || true)"
   # one-click apps' managed hardening (OLS ignores their .htaccess): losing
   # one on a re-render re-exposes config/vendor/install paths
   KEPT_APPS="$(awk '/^# (flarum|prestashop|drupal) BEGIN/,/^# (flarum|prestashop|drupal) END/' "$VH/vhost.conf" || true)"
+  # directory passwords (dir-auth.sh): realm/context block plus, for a
+  # whole-site lock, the realm+authName lines inside `context /`
+  KEPT_DIRPW="$(awk '/^# DIRAUTH-START/,/^# DIRAUTH-END/' "$VH/vhost.conf" || true)"
+  KEPT_DIRPW_ROOT="$(awk '/^  # DIRAUTH-ROOT-START/,/^  # DIRAUTH-ROOT-END/' "$VH/vhost.conf" || true)"
 fi
 cat > "$VH/vhost.conf" <<EOF
 docRoot                   $DOC
@@ -255,6 +262,16 @@ fi
 # or a failed insert must never read as "blocked" on the Domains page/Advisor
 NX_ON=0; grep -q '^    # NOEXEC-START' "$VH/vhost.conf" && NX_ON=1
 [[ -z "$DBPASS" ]] || MYSQL_PWD="$DBPASS" mysql -uskypanel skypanel -e "UPDATE domains SET noexec=$NX_ON WHERE domain='$D';" 2>/dev/null || true
+# AI crawlers refused (vhost-aiblock.sh): carried byte-verbatim to just before
+# CUSTOM-START. Opt-in, so fresh vhosts get nothing — only the row follows the
+# file, exactly like noexec above.
+if [[ -n "$KEPT_AIBLOCK" ]]; then
+  AI_TMP="$(mktemp)"; printf '%s\n' "$KEPT_AIBLOCK" > "$AI_TMP"
+  awk 'NR==FNR{b=b $0 "\n"; next} /^    # CUSTOM-START/ && !done{printf "%s", b; done=1} {print}' "$AI_TMP" "$VH/vhost.conf" > "$VH/vhost.conf.tmp" && cat "$VH/vhost.conf.tmp" > "$VH/vhost.conf"
+  rm -f "$AI_TMP" "$VH/vhost.conf.tmp"
+fi
+AI_ON=0; grep -q '^    # AIBLOCK-START' "$VH/vhost.conf" && AI_ON=1
+[[ -z "$DBPASS" ]] || MYSQL_PWD="$DBPASS" mysql -uskypanel skypanel -e "UPDATE domains SET ai_block=$AI_ON WHERE domain='$D';" 2>/dev/null || true
 # app blocks first, so force-https (spliced at the same anchor) stays on top
 if [[ -n "$KEPT_APPS" ]]; then
   APPS_TMP="$(mktemp)"; printf '%s\n' "$KEPT_APPS" > "$APPS_TMP"
@@ -266,6 +283,20 @@ if [[ -n "$KEPT_FORCE" ]]; then
   sed -i "/rules                 <<<END_rules/r $FORCE_TMP" "$VH/vhost.conf"
   rm -f "$FORCE_TMP"
 fi
+# directory passwords: re-attach byte-verbatim (dir-auth.sh owns the block and
+# its htpasswd files). Whole-site lock lines go back inside `context /`.
+if [[ -n "$KEPT_DIRPW_ROOT" ]]; then
+  DIRPW_TMP="$(mktemp)"; printf '%s\n' "$KEPT_DIRPW_ROOT" > "$DIRPW_TMP"
+  awk 'NR==FNR{b=b $0 "\n"; next} {print} /^context \/ \{/ && !done{printf "%s", b; done=1}' "$DIRPW_TMP" "$VH/vhost.conf" > "$VH/vhost.conf.tmp" && cat "$VH/vhost.conf.tmp" > "$VH/vhost.conf"
+  rm -f "$DIRPW_TMP" "$VH/vhost.conf.tmp"
+fi
+if [[ -n "$KEPT_DIRPW" ]]; then
+  printf '\n%s\n' "$KEPT_DIRPW" >> "$VH/vhost.conf"
+fi
+# re-render directory passwords from the database (fresh vhost / account
+# transfer / imported rows). Safe when the DB is unavailable: dir-auth.sh
+# exits before touching the file, so the preserved block above stands.
+"$(dirname "$(readlink -f "$0")")/dir-auth.sh" "$D" apply --no-reload --no-verify >/dev/null 2>&1 || true
 HTTPD=/usr/local/lsws/conf/httpd_config.conf
 # idempotent: one virtualhost block per domain, one map line inside the existing Default listener
 if ! grep -q "virtualhost $D {" "$HTTPD" 2>/dev/null; then

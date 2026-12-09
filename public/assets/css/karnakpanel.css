@@ -423,7 +423,10 @@ tr.dnmanaged td.acr{display:none}
 a.dnzone.child .nm{font-weight:500;opacity:.85}
 /* Stats (reuses .fwtile/.fwcardhead/.dbcols/.abbar) */
 .stpick{display:flex;gap:6px;align-items:center}.sthead .stpick{margin:0 0 0 auto}.stpace{font-weight:600;color:var(--text)}
-.stpick input{min-width:220px;margin:0}.stpick.sm input{min-width:160px}.stpick .btn{margin:0}
+.stpick input{min-width:220px;margin:0}.stpick select{min-width:220px;margin:0}.stpick.sm input{min-width:160px}.stpick .btn{margin:0}
+.stai{margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-size:13px}
+.stai label{display:flex;gap:8px;align-items:center;cursor:pointer}
+.stai input[type=checkbox]{width:auto;min-width:0;margin:0}
 .stranges{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .stranges a{padding:5px 11px;font-size:13px;color:var(--muted);text-decoration:none;border-left:1px solid var(--line)}
 .stranges a:first-child{border-left:0}.stranges a:hover{color:var(--text);background:rgba(14,165,233,.08);text-decoration:none}

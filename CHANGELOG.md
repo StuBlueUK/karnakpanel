@@ -1,5 +1,37 @@
 # KarnakPanel changelog
 
+## 1.5.60 — 2026-12-09 (directory passwords & installer timeout)
+- Directory passwords: protect any folder on a site (or the whole site) with an
+  HTTP Basic Auth login — several logins per folder, add/reset/remove at any
+  time. Passwords are stored as SHA-256 crypt hashes. Because Basic Auth sends
+  the password on every request, a folder can only be protected when the site
+  has a certificate and HTTP redirects to HTTPS; sites without SSL show the
+  domain disabled with a clear warning. Let's Encrypt renewal stays reachable,
+  the protection survives rewrite/SSL re-renders and account transfers, and
+  removing the last login makes the folder public again.
+- The installer's "panel domain does not resolve" prompt can no longer hang the
+  whole install when an SSH terminal drops: the question times out after five
+  minutes and continues without SSL (issuing it later from the panel), instead
+  of waiting on the dead terminal.
+
+## 1.5.59 — 2026-11-23 (traffic stats & maintenance)
+- Traffic stats cover the range you ask for: rotated access-log files are read
+  as well (a busy site's history lived in those), each past day is cached, and
+  the page says how many log files it read. The domain picker is a proper
+  dropdown, grouped by account, and switches on change.
+- New "AI crawlers" card (GPTBot, ClaudeBot, Perplexity, CCBot, Bytespider)
+  with a switch that refuses those crawlers on the domain at the web server;
+  search engines are still allowed.
+- The system update's live console no longer stalls or errors while an update
+  runs: the run state comes from the run's own pid file instead of asking
+  systemd, which blocks while packages configure and timed the page out.
+- The system journal is capped at 1 GB (journald otherwise allows up to 10%
+  of the disk and 4 GB). A busy firewall/scanner log can no longer fill the
+  server. The setting is applied on install and re-applied by every update.
+- The dashboard no longer writes a PHP 8.5 deprecation notice ("Implicit
+  conversion from float to int loses precision") into the web server log every
+  time the uptime card refreshes. Uptime is computed with an integer modulo.
+
 ## 1.5.58 — 2026-11-09 (security hardening)
 - Panel sessions now end after 2 hours without a request (12 hours maximum
   from login). Before, a stolen session cookie stayed valid until PHP's

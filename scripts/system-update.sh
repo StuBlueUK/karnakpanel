@@ -23,6 +23,20 @@ set -euo pipefail
 LOG="/var/log/karnakpanel/apt-upgrade.log"
 UNIT=karnak-sysupdate
 START=/run/karnak-sysupdate.start
+PIDF=/run/karnak-sysupdate.pid
+# "is a run active?" without asking systemd in a polled path: apt's
+# daemon-reload BLOCKS systemctl (gotchas), and a blocked read exceeds the
+# 15s ServiceManager timeout — the Update page's live console then 500s
+# exactly while an update is running. The run job owns $PIDF; /proc is
+# checked so a recycled pid can't fake a run (panel-update.sh does the same).
+running() { local p c; p="$(cat "$PIDF" 2>/dev/null || true)"
+  [[ "$p" =~ ^[0-9]+$ ]] || return 1
+  # cmdline is NUL-separated, so match on the decoded text (and only "run" —
+  # a stale pid recycled by a tail call must not read as a live run). cat with
+  # the path as an argument so a missing /proc file stays silent (a shell-level
+  # `<` redirect failure prints through 2>/dev/null).
+  c="$(cat "/proc/$p/cmdline" 2>/dev/null | tr '\0' ' ' || true)"
+  [[ "$c" == *"system-update.sh run"* ]]; }
 M="${1:-status}"
 export DEBIAN_FRONTEND=noninteractive
 
@@ -52,13 +66,16 @@ status)
   [[ "$(apt-config dump 2>/dev/null)" == *$'\nAPT::Periodic::Unattended-Upgrade "1";'* ]] && A=1 || A=0
   dpkg -s unattended-upgrades >/dev/null 2>&1 || A=0
   echo -e "auto\t$A"
-  if systemctl is-active --quiet "$UNIT"; then R=panel
-  elif systemctl is-active --quiet apt-daily-upgrade.service; then R=auto
+  # bounded: a daemon-reload can block systemctl, never a bare call here
+  if running; then R=panel
+  elif timeout 2 systemctl is-active --quiet "$UNIT" 2>/dev/null; then R=panel
+  elif timeout 2 systemctl is-active --quiet apt-daily-upgrade.service 2>/dev/null; then R=auto
   else R=no; fi
   echo -e "running\t$R"
   ;;
 check|go)
-  systemctl is-active --quiet "$UNIT" && { echo "an update is already running"; exit 0; }
+  running && { echo "an update is already running"; exit 0; }
+  timeout 2 systemctl is-active --quiet "$UNIT" 2>/dev/null && { echo "an update is already running"; exit 0; }
   systemctl reset-failed "$UNIT" 2>/dev/null || true
   touch "$LOG"; chmod 640 "$LOG"
   stat -c %s "$LOG" > "$START"
@@ -71,6 +88,7 @@ run)
   [[ -n "${INVOCATION_ID:-}" ]] || { echo "run is internal — use check or go"; exit 1; }
   MODE="${2:-check}"
   [[ "$MODE" =~ ^(check|go)$ ]] || exit 1
+  echo $$ > "$PIDF"; trap 'rm -f "$PIDF"' EXIT
   exec >> "$LOG" 2>&1
   echo "=== $(date -Is) update started (mode: $MODE) ==="
   # wait for a nightly unattended run instead of failing on the dpkg lock
@@ -142,7 +160,10 @@ tail)
   [[ "$O" =~ ^[0-9]{1,12}$ ]] || { echo "bad offset"; exit 1; }
   (( O > SZ )) && O=0   # log rotated
   N=$(( SZ - O )); (( N > 65536 )) && N=65536
-  systemctl is-active --quiet "$UNIT" && R=running || R=idle
+  R=idle
+  if running; then R=running
+  elif timeout 2 systemctl is-active --quiet "$UNIT" 2>/dev/null; then R=running
+  fi
   echo -e "state\t$R\t$(( O + N ))"
   # head stops early on a big backlog: tail's SIGPIPE is expected, not a failure
   (( N > 0 )) && { tail -c +"$(( O + 1 ))" "$LOG" | head -c "$N" || true; }
